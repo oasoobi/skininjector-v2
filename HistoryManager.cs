@@ -61,9 +61,9 @@ namespace skininjector_v2
         public string Message { get; set; } = "";
         public string? Error { get; set; }
 
-        public bool IsEncrypt { get; set; }
+        public bool Encrypted { get; set; }
 
-        public PackInfo SourcePack { get; set; } = new();
-        public PackInfo TargetPack { get; set; } = new();
+        public PackData SourcePack { get; set; } = new();
+        public PackData TargetPack { get; set; } = new();
     }
 }

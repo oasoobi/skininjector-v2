@@ -9,14 +9,8 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using Windows.ApplicationModel.DataTransfer;
 
-// To learn more about WinUI, the WinUI project structure,
-// and more about our project templates, see: http://aka.ms/winui-project-info.
-
 namespace skininjector_v2
 {
-    /// <summary>
-    /// An empty page that can be used on its own or navigated to within a Frame.
-    /// </summary>
     public sealed partial class HistoryPage : Page
     {
         public ObservableCollection<HistoryItem> History { get; set; } = new();
@@ -76,19 +70,42 @@ namespace skininjector_v2
             Injector.OnConfirm = async (message) =>
             {
                 var tcs = new TaskCompletionSource<bool>();
+
                 _ = DispatcherQueue.TryEnqueue(async () =>
                 {
+                    if (_currentDialog != null)
+                    {
+                        tcs.SetResult(false);
+                        return;
+                    }
+
                     var dialog = new ContentDialog
                     {
                         Title = "警告",
                         Content = message,
                         PrimaryButtonText = "続行",
                         CloseButtonText = "キャンセル",
-                        XamlRoot = App.MainWindow.Content.XamlRoot
+                        XamlRoot = this.XamlRoot
                     };
-                    var result = await dialog.ShowAsync();
-                    tcs.SetResult(result == ContentDialogResult.Primary);
+
+                    _currentDialog = dialog;
+
+                    try
+                    {
+                        var result = await dialog.ShowAsync();
+                        tcs.SetResult(result == ContentDialogResult.Primary);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine(ex);
+                        tcs.SetException(ex);
+                    }
+                    finally
+                    {
+                        _currentDialog = null;
+                    }
                 });
+
                 return await tcs.Task;
             };
         }
@@ -191,7 +208,7 @@ namespace skininjector_v2
                         ShowErrorMsg("置き換え元のフォルダが削除されています。");
                         return;
                     }
-                    await Injector.ExecuteInjectionAsync(item.SourcePack.FolderPath, item.TargetPack.FolderPath, item.IsEncrypt);
+                    await Injector.ExecuteInjectionAsync(item.SourcePack.FolderPath, item.TargetPack.FolderPath, item.Encrypted);
 
                     success = true;
                 }
@@ -302,7 +319,7 @@ namespace skininjector_v2
                 Title = "エラーが発生しました。",
                 Content = $"{text}",
                 CloseButtonText = "OK",
-                XamlRoot = App.MainWindow.Content.XamlRoot
+                XamlRoot = this.XamlRoot
             };
             _currentDialog = dialog;
             Debug.WriteLine(text);
@@ -319,7 +336,7 @@ namespace skininjector_v2
                 Title = "成功",
                 Content = $"{text}",
                 CloseButtonText = "OK",
-                XamlRoot = App.MainWindow.Content.XamlRoot
+                XamlRoot = this.XamlRoot
 
             };
             _currentDialog = dialog;

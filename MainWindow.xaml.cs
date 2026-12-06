@@ -1,7 +1,6 @@
 ﻿using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
-using System.Diagnostics;
 using System.Reflection;
 using WinRT;
 
@@ -25,8 +24,6 @@ namespace skininjector_v2
             this.InitializeComponent();
 
             RootFrame.Navigate(typeof(HomePage));
-
-            Debug.WriteLine("起動した。");
 
             var informationalVersion = Assembly.GetExecutingAssembly()
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
@@ -52,10 +49,11 @@ namespace skininjector_v2
             if (DesktopAcrylicController.IsSupported())
             {
                 acrylicController = new DesktopAcrylicController();
-                backdropConfiguration = new SystemBackdropConfiguration();
-
-                backdropConfiguration.IsInputActive = true;
-                backdropConfiguration.Theme = SystemBackdropTheme.Default;
+                backdropConfiguration = new SystemBackdropConfiguration
+                {
+                    Theme = SystemBackdropTheme.Default,
+                    IsInputActive = true
+                };
 
                 acrylicController.SetSystemBackdropConfiguration(backdropConfiguration);
                 acrylicController.AddSystemBackdropTarget(this.As<Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop>());
@@ -68,13 +66,5 @@ namespace skininjector_v2
             AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
             SetTitleBar(TitleBar);
         }
-
-        
-
-        
-
-        
     }
-
-    
 }

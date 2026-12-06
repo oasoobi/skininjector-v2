@@ -5,6 +5,9 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
+using System.Collections.Concurrent;
+using System.Text;
+
 
 namespace skininjector_v2
 {
@@ -25,40 +28,51 @@ namespace skininjector_v2
             }
         }
 
-        public static string? ExtractZipToTempFolder(string zipPath)
+        public static string? ExtractZipToTempFolder(string zipPath, out string extractDir)
         {
+            extractDir = Path.Combine(Path.GetTempPath(), "skininjector-v2", "packs", Guid.NewGuid().ToString("N"));
             try
             {
-                string tempRoot = Path.Combine(Path.GetTempPath(), "skininjector-v2", "packs");
-                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
-                Directory.CreateDirectory(tempRoot);
+                Directory.CreateDirectory(extractDir);
+                ZipFile.ExtractToDirectory(zipPath, extractDir);
 
-                ZipFile.ExtractToDirectory(zipPath, tempRoot);
-
-                if (File.Exists(Path.Combine(tempRoot, "manifest.json")))
-                    return tempRoot;
-
-                var subDirs = Directory.GetDirectories(tempRoot);
-                foreach (var subDir in subDirs)
+                string? root = PackUtils.FindPackRootDir(extractDir);
+                if (root == null)
                 {
-                    if (File.Exists(Path.Combine(subDir, "manifest.json")))
-                        return subDir;
+                    Logger.Error($"manifest.json not found in extracted zip: {zipPath}");
+                    try { Directory.Delete(extractDir, true); } catch { }
+                    return null;
                 }
-
-                Logger.Error($"manifest.json not found in extracted zip: {zipPath}");
-                return null;
+                return root;
             }
             catch (Exception ex)
             {
                 Logger.Error($"Failed to extract zip {zipPath}: {ex.Message}");
+                try { if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true); } catch { }
                 return null;
             }
         }
 
-        public static void CompressFolderToZipFile(string sourceFolder, string destinationFilePath)
+        public static void CompressFolderToZipFile(string folder, string zipPath, string? entryPrefix = null)
         {
-            if (File.Exists(destinationFilePath)) File.Delete(destinationFilePath);
-            ZipFile.CreateFromDirectory(sourceFolder, destinationFilePath, CompressionLevel.Optimal, false);
+            string tmp = zipPath + ".tmp_" + Guid.NewGuid().ToString("N");
+            try
+            {
+                using (var zip = ZipFile.Open(tmp, ZipArchiveMode.Create))
+                {
+                    foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                    {
+                        string rel = Path.GetRelativePath(folder, file).Replace('\\', '/');
+                        string entryName = string.IsNullOrEmpty(entryPrefix) ? rel : $"{entryPrefix.TrimEnd('/')}/{rel}";
+                        zip.CreateEntryFromFile(file, entryName, CompressionLevel.Optimal);
+                    }
+                }
+                File.Move(tmp, zipPath, overwrite: true); // 書き込み失敗で元のzipを壊さない
+            }
+            finally
+            {
+                if (File.Exists(tmp)) try { File.Delete(tmp); } catch { }
+            }
         }
 
         public static void CopyDirectory(string sourceDir, string destinationDir, IEnumerable<string>? excludeFileNames = null)
@@ -89,7 +103,7 @@ namespace skininjector_v2
             }
         }
 
-        public static PackInfo? GetPackInfoFromManifest(string manifestPath)
+        public static PackData? GetPackInfoFromManifest(string manifestPath)
         {
             if (!File.Exists(manifestPath))
                 return null;
@@ -105,7 +119,7 @@ namespace skininjector_v2
                 string folderPath = Path.GetDirectoryName(manifestPath) ?? "";
 
                 string? packName = json["header"]?["name"]?.GetValue<string>();
-                string? packUUID = json["header"]?["uuid"]?.GetValue<string>();
+                string? packUuid = json["header"]?["uuid"]?.GetValue<string>();
 
                 if (string.IsNullOrWhiteSpace(packName))
                 {
@@ -142,11 +156,11 @@ namespace skininjector_v2
                     }
                 }
 
-                return new PackInfo
+                return new PackData
                 {
                     FolderPath = folderPath,
                     PackName = packName,
-                    PackUUID = packUUID
+                    PackUuid = packUuid
                 };
             }
             catch (Exception ex)

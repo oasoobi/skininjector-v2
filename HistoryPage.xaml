@@ -86,7 +86,7 @@
                                     <StackPanel Orientation="Vertical" Spacing="16" Margin="16">
                                         <TextBlock>
                                                 <Run Text="暗号化: "/>
-                                                <Run Text="{Binding IsEncrypt}"/>
+                                                <Run Text="{Binding Encrypted}"/>
                                         </TextBlock>
 
                                         <TextBlock Text="エラー内容:"
@@ -110,9 +110,9 @@
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Grid.Column="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
 														<Run Text="UUID: "/>
-														<Run Text="{Binding TargetPack.PackUUID}"/>
+														<Run Text="{Binding TargetPack.PackUuid}"/>
                                                 </TextBlock>
-                                                <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Grid.Column="1" Command="{Binding ElementName=Root, Path=CopyCommand}" CommandParameter="{Binding TargetPack.PackUUID}">
+                                                <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Grid.Column="1" Command="{Binding ElementName=Root, Path=CopyCommand}" CommandParameter="{Binding TargetPack.PackUuid}">
                                                     <FontIcon Glyph="&#xE8C8;" VerticalAlignment="Center"/>
                                                 </AppBarButton>
                                             </Grid>
@@ -148,9 +148,9 @@
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Grid.Column="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
 														<Run Text="UUID: "/>
-														<Run Text="{Binding SourcePack.PackUUID}"/>
+														<Run Text="{Binding SourcePack.PackUuid}"/>
                                                 </TextBlock>
-                                                <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Grid.Column="1" Command="{Binding ElementName=Root, Path=CopyCommand}" CommandParameter="{Binding SourcePack.PackUUID}">
+                                                <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Grid.Column="1" Command="{Binding ElementName=Root, Path=CopyCommand}" CommandParameter="{Binding SourcePack.PackUuid}">
                                                     <FontIcon Glyph="&#xE8C8;" VerticalAlignment="Center"/>
                                                 </AppBarButton>
                                             </Grid>

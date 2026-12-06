@@ -2,11 +2,11 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 namespace skininjector_v2
 {
@@ -16,149 +16,150 @@ namespace skininjector_v2
         public static Action<int>? OnProgress;
         public static Action<string>? OnError;
         public static Func<string, Task<bool>>? OnConfirm;
-        public static async Task ExecuteInjectionAsync(string sourcePath, string targetPath, bool isEncryptEnabled)
+        
+        public static async Task ExecuteInjectionAsync(string sourcePath, string targetPath, bool usingEncrypt = true)
         {
             bool isTargetZip = File.Exists(targetPath) && Utils.IsZipFile(targetPath);
-            string workingTargetPath = targetPath;
-            string? targetTempExtracted = null;
-            string? targetZipBackup = null;
+            bool isSourceZip = File.Exists(sourcePath) && Utils.IsZipFile(sourcePath);
 
-            if (isTargetZip)
-            {
-                targetTempExtracted = Utils.ExtractZipToTempFolder(targetPath);
-                if (targetTempExtracted == null)
-                {
-                    throw new Exception("対象のスキンパック(zip)の展開に失敗しました。");
-                }
-                workingTargetPath = targetTempExtracted;
+            var sourcePackInfo = PackUtils.ReadPackData(sourcePath);
+            var targetPackInfo = PackUtils.ReadPackData(targetPath);
 
-                targetZipBackup = targetPath + "_old_" + Guid.NewGuid();
-                File.Copy(targetPath, targetZipBackup, true);
-            }
-
-            var sourcePackInfo = Utils.GetPackInfoFromManifest(Path.Combine(sourcePath, "manifest.json"));
-            var targetPackInfo = Utils.GetPackInfoFromManifest(Path.Combine(workingTargetPath, "manifest.json"));
-            var (isValid, error) = await TryValidateSkinPackAsync(sourcePath, !isEncryptEnabled);
-            if (!isValid)
-            {
-
-                HistoryManager.Add(new HistoryItem
-                {
-                    Message = $"{targetPackInfo?.PackName} から ${sourcePackInfo?.PackName} への置き換えに失敗しました。",
-                    Error = $"スキンパックの内容の一部が無効です。詳細:{error}",
-                    Status = "failed",
-                    SourcePack = sourcePackInfo,
-                    TargetPack = targetPackInfo,
-                    IsEncrypt = isEncryptEnabled
-                });
-                Logger.Error($"スキンパックの内容の一部が無効です。詳細:{error}");
-                throw new Exception(error);
-            }
-            OnProgress?.Invoke(10);
-            await Task.Delay(50);
-
-            Logger.Info("Skin pack validation succeeded. Proceeding with injection...");
-
-            await CopyToTempFolder(sourcePath, workingTargetPath);
-            OnProgress?.Invoke(30);
-            await Task.Delay(50);
-
-            if (isEncryptEnabled)
-            {
-                try
-                {
-                    await Task.Run(() => EncryptSkinPack(Path.Combine(Directory.GetCurrentDirectory(), "skinpack")));
-                }
-                catch (Exception ex) {
-                    HistoryManager.Add(new HistoryItem
-                    {
-                        Message = $"{targetPackInfo?.PackName} から ${sourcePackInfo?.PackName} への置き換えに失敗しました。",
-                        Error = $"スキンパックの暗号化に失敗しました。詳細:{error}",
-                        Status = "failed",
-                        SourcePack = sourcePackInfo,
-                        TargetPack = targetPackInfo,
-                        IsEncrypt = isEncryptEnabled
-                    });
-                    Logger.Error($"スキンパックの暗号化に失敗しました。詳細:{error}");
-                    throw new Exception(error);
-                }
-
-            }
-            OnProgress?.Invoke(80);
+            string workDir = Path.Combine(Path.GetTempPath(), "skininjector_" + Guid.NewGuid().ToString("N"));
+            string preparedPath = Path.Combine(workDir, "skinpack");
+            string? tempSource = null, tempTarget = null, targetZipBackup = null;
+            string stage = "準備";
+            
+            string? wrapper = null;
+            string? extractSource = null, extractTarget = null; // 掃除用(外側)s
+            
+            bool succeeded = false;
+            
             try
             {
+                Directory.CreateDirectory(workDir);
+
+                string workingSource = sourcePath;
+                string workingTarget = targetPath;
+                
+                if (isSourceZip)
+                {
+                    tempSource = Utils.ExtractZipToTempFolder(sourcePath, out extractSource)
+                                 ?? throw new Exception("置き換え元のスキンパック(zip)の展開に失敗しました。");
+                    workingSource = PackUtils.FindPackRootDir(tempSource)
+                                    ?? throw new Exception("置き換え元のzipにmanifest.jsonが見つかりません。");
+                }
                 if (isTargetZip)
                 {
-                    string preparedPath = Path.Combine(Directory.GetCurrentDirectory(), "skinpack");
-                    Utils.CompressFolderToZipFile(preparedPath, targetPath);
+                    tempTarget = Utils.ExtractZipToTempFolder(targetPath, out extractTarget)
+                                 ?? throw new Exception("対象のスキンパック(zip)の展開に失敗しました。");
+                    workingTarget = PackUtils.FindPackRootDir(tempTarget)
+                                    ?? throw new Exception("対象のzipにmanifest.jsonが見つかりません。");
+                    
+                    var rel = Path.GetRelativePath(extractTarget!, workingTarget);
+                    wrapper = rel == "." ? null : rel.Replace('\\', '/');
+                    
+                    targetZipBackup = Path.Combine(workDir, "backup.zip");
+                    File.Copy(targetPath, targetZipBackup, true);
+                }
 
-                    if (targetZipBackup != null && File.Exists(targetZipBackup))
+                stage = "検証";
+                var (isValid, error) = await TryValidateSkinPackAsync(workingSource, !usingEncrypt);
+                if (!isValid) throw new Exception($"スキンパックの内容の一部が無効です。詳細:{error}");
+                OnProgress?.Invoke(10);
+
+                stage = "コピー";
+                await CopyToTempFolder(workingSource, workingTarget, preparedPath); // ← 第3引数を追加
+                OnProgress?.Invoke(30);
+
+                if (usingEncrypt)
+                { 
+                    stage = "暗号化";
+                    await Task.Run(() => EncryptSkinPack(preparedPath));
+                }
+                OnProgress?.Invoke(80);
+                stage = "入れ替え";
+                if (isTargetZip)
+                {
+                    try
                     {
-                        try { File.Delete(targetZipBackup); } catch { }
+                        Utils.CompressFolderToZipFile(preparedPath, targetPath, wrapper);
                     }
+                    catch
+                    {
+                        // 壊れた可能性があるのでバックアップから戻す
+                        if (targetZipBackup != null && File.Exists(targetZipBackup)) File.Copy(targetZipBackup, targetPath, true);
+                        throw;
+                    }   
                 }
                 else
                 {
-                    SwapSkinPack(
-                    Path.Combine(Directory.GetCurrentDirectory(), "skinpack"),
-                    targetPath);
+                    SwapSkinPack(preparedPath, targetPath);
                 }
+                OnProgress?.Invoke(100);
+                succeeded = true;
+            Logger.Info("Skin pack injection completed successfully.");
+            HistoryManager.Add(new HistoryItem
+            {
+                Message = $"{targetPackInfo?.PackName} を {sourcePackInfo?.PackName} へ正常に置き換えました。",
+                Status = "success",
+                SourcePack = sourcePackInfo,
+                TargetPack = targetPackInfo,
+                Encrypted = usingEncrypt
+            });
             }
-            catch (Exception ex) {
+            catch (Exception ex)
+            {
+                string msg = $"スキンパックの{stage}に失敗しました。詳細:{ex.Message}";
                 HistoryManager.Add(new HistoryItem
                 {
-                    Message = $"{targetPackInfo?.PackName} から ${sourcePackInfo?.PackName} への置き換えに失敗しました。",
-                    Error = $"スキンパックの入れ替えに失敗しました。詳細:{error}",
+                    Message = $"{targetPackInfo?.PackName} から {sourcePackInfo?.PackName} への置き換えに失敗しました。",
+                    Error = msg,
                     Status = "failed",
                     SourcePack = sourcePackInfo,
                     TargetPack = targetPackInfo,
-                    IsEncrypt = isEncryptEnabled
+                    Encrypted = usingEncrypt
                 });
-                Logger.Error($"スキンパックの入れ替えに失敗しました。詳細:{error}");
-                throw new Exception(error);
+                Logger.Error(msg);
+                throw; // 元の例外とスタックトレースを保つ
             }
-            
-            await Task.Delay(50);
-            OnProgress?.Invoke(100);
-            Logger.Info("Skin pack injection completed successfully.");
-
-            HistoryManager.Add(new HistoryItem {
-                Message = $"{targetPackInfo?.PackName} を {sourcePackInfo?.PackName} へ正常に置き換えました。",
-                Status = "success",
-                SourcePack = sourcePackInfo, 
-                TargetPack = targetPackInfo,
-                IsEncrypt = isEncryptEnabled
-            });
+            finally
+            {
+                TryDeleteDir(workDir);
+                TryDeleteDir(extractTarget);
+                TryDeleteDir(extractSource);
+                if (succeeded && targetZipBackup != null)
+                    try { File.Delete(targetZipBackup); } catch { }
+            }
         }
 
-        public static async Task CopyToTempFolder(string sourcePath, string targetPath)
+        private static void TryDeleteDir(string? path)
         {
-            string tempPath = Path.Combine(Directory.GetCurrentDirectory(), "skinpack");
+            if (path == null) return;
+            try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch { }
+        }
 
-            Logger.Info(tempPath);
+        private static async Task CopyToTempFolder(string sourcePath, string targetPath, string tempPath)
+        {
+            Directory.CreateDirectory(tempPath);
 
-            if (!Directory.Exists(tempPath)) Directory.CreateDirectory(tempPath);
-
-            foreach (var dirPath in Directory.GetDirectories(sourcePath, "*", SearchOption.AllDirectories))
+            foreach (var dir in Directory.GetDirectories(sourcePath, "*", SearchOption.AllDirectories))
             {
-                Directory.CreateDirectory(dirPath.Replace(sourcePath, tempPath));
+                Directory.CreateDirectory(Path.Combine(tempPath, Path.GetRelativePath(sourcePath, dir)));
                 await Task.Yield();
             }
-            foreach (var newPath in Directory.GetFiles(sourcePath, "*.*", SearchOption.AllDirectories))
+            foreach (var file in Directory.GetFiles(sourcePath, "*", SearchOption.AllDirectories))
             {
-                string fileName = Path.GetFileName(newPath);
-
-                if (fileName != "manifest.json") {
-                    File.Copy(newPath, newPath.Replace(sourcePath, tempPath), true);
-                    await Task.Yield();
-                } 
+                if (Path.GetFileName(file) == "manifest.json") continue;
+                File.Copy(file, Path.Combine(tempPath, Path.GetRelativePath(sourcePath, file)), true);
+                await Task.Yield();
             }
             Logger.Info($"Copied skin pack to temporary folder: {tempPath}");
 
-            string targetDiretoryManifestPath = Path.Combine(targetPath, "manifest.json");
-            if (File.Exists(targetDiretoryManifestPath))
+            string targetDirectoryManifestPath = Path.Combine(targetPath, "manifest.json");
+            if (File.Exists(targetDirectoryManifestPath))
             {
-                File.Copy(targetDiretoryManifestPath, Path.Combine(tempPath, "manifest.json"), true);
+                File.Copy(targetDirectoryManifestPath, Path.Combine(tempPath, "manifest.json"), true);
                 await Task.Yield();
                 Logger.Info("Copied existing manifest.json to temporary folder.");
             }
@@ -167,17 +168,15 @@ namespace skininjector_v2
                 Logger.Error("No existing manifest.json found in target directory.");
                 throw new Exception("No existing manifest json found in target directory.");
             }
-
-            var GetPackTranslateName = new Regex(@"^^skinpack\.[^.=\s]+(?!\.by)=(.+)$");
-
+            
             string languageDir = Path.Combine(sourcePath, "texts");
-            string targetDiretoryLanguagePath = Path.Combine(targetPath, "texts/en_US.lang");
+            string targetDirectoryLanguagePath = Path.Combine(targetPath, "texts/en_US.lang");
 
-            Logger.Info($"Looking for language file at: {targetDiretoryLanguagePath}");
+            Logger.Info($"Looking for language file at: {targetDirectoryLanguagePath}");
 
-            if (Directory.Exists(languageDir) && File.Exists(targetDiretoryLanguagePath))
+            if (Directory.Exists(languageDir) && File.Exists(targetDirectoryLanguagePath))
             {
-                var targetLines = await File.ReadAllLinesAsync(targetDiretoryLanguagePath);
+                var targetLines = await File.ReadAllLinesAsync(targetDirectoryLanguagePath);
                 string? skinpackName = null;
 
                 foreach (var line in targetLines)
@@ -222,61 +221,61 @@ namespace skininjector_v2
             }
         }
 
-        public static void EncryptSkinPack(string tempPath)
+        private static void EncryptSkinPack(string tempPath)
         {
-            Process encript = new();
+            Process encrypt = new();
             string currentDir = AppDomain.CurrentDomain.BaseDirectory;
-            encript.StartInfo.FileName = Path.Combine(currentDir, "MCEnc", "McEncryptor.exe");
+            encrypt.StartInfo.FileName = Path.Combine(currentDir, "MCEnc", "McEncryptor.exe");
             if (!File.Exists(Path.Combine(currentDir, "MCEnc", "McEncryptor.exe")))
             {
                 Logger.Error("McEncryptor.exe not found.");
                 throw new FileNotFoundException("McEncryptor.exe not found.");
             }
-            encript.StartInfo.UseShellExecute = false;
-            encript.StartInfo.RedirectStandardInput = true;
-            encript.StartInfo.CreateNoWindow = true;
+            encrypt.StartInfo.UseShellExecute = false;
+            encrypt.StartInfo.RedirectStandardInput = true;
+            encrypt.StartInfo.CreateNoWindow = true;
 
-            encript.Start();
-            encript.StandardInput.WriteLine(tempPath);
-            encript.StandardInput.Close();
+            encrypt.Start();
+            encrypt.StandardInput.WriteLine(tempPath);
+            encrypt.StandardInput.Close();
 
-            encript.WaitForExit();
+            encrypt.WaitForExit();
         }
+        
+        private const string BackupMarker = "_old_";
 
-        public static void SwapSkinPack(string preparedPath, string targetPath)
+        private static void SwapSkinPack(string preparedPath, string targetPath)
         {
-            string backupPath = targetPath + "_old_" + Guid.NewGuid();
+            string backupPath = targetPath + BackupMarker + Guid.NewGuid().ToString("N");
+            bool backedUp = false;
 
             if (Directory.Exists(targetPath))
             {
-                try
-                {
-                    Directory.Move(targetPath, backupPath);
-                }
-                catch (IOException)
-                {
-                    CopyDirectory(targetPath, backupPath);
-                    Directory.Delete(targetPath, true);
-                }
+                Directory.Move(targetPath, backupPath); // 同じ親フォルダ内なので瞬時
+                backedUp = true;
             }
 
             try
             {
-                Directory.Move(preparedPath, targetPath);
+                try { Directory.Move(preparedPath, targetPath); }
+                catch (IOException) { CopyDirectory(preparedPath, targetPath); } // 別ドライブ(temp)の場合
             }
-            catch (IOException)
+            catch
             {
-                CopyDirectory(preparedPath, targetPath);
-                Directory.Delete(preparedPath, true);
+                // 失敗したら元に戻す
+                try { if (Directory.Exists(targetPath)) Directory.Delete(targetPath, true); } catch { }
+                if (backedUp) { try { Directory.Move(backupPath, targetPath); } catch { } }
+                throw;
             }
 
-            try
+            // 成功したのでバックアップを消す(掴まれていたら少し待って再試行)
+            for (int i = 0; i < 5; i++)
             {
-                Directory.Delete(backupPath, true);
+                try { Directory.Delete(backupPath, true); return; }
+                catch { Thread.Sleep(200); }
             }
-            catch { }
+            Logger.Warn($"Could not delete backup: {backupPath}"); // 残っても次回の掃除で消える
         }
-
         private static void CopyDirectory(string sourceDir, string destDir)
         {
             if (!Directory.Exists(destDir))
@@ -297,57 +296,35 @@ namespace skininjector_v2
             }
         }
 
-        public static async Task CopyToTargetFolder(string tempPath, string targetPath)
+        private static async Task<(bool isValid, string error)> TryValidateSkinPackAsync(string packPath, bool isEncrypted)
         {
-            foreach (var filePath in Directory.GetFiles(tempPath))
-            {
-                string fileName = Path.GetFileName(filePath);
-                string destFilePath = Path.Combine(targetPath, fileName);
-                File.Copy(filePath, destFilePath);
-                await Task.Yield();
-            }
-            Logger.Info($"Copied skin pack to target folder: {targetPath}");
-        }
-
-
-        public static async Task<(bool isValid, string error)> TryValidateSkinPackAsync(string packPath, bool isEncrypted)
-        {
-            Debug.WriteLine(isEncrypted);
-            string error = "";
-
-            if (!Directory.Exists(packPath)) error = "Pack directory does not exist.";
+            if (!Directory.Exists(packPath)) return Fail("Pack directory does not exist.");
 
             string manifestPath = Path.Combine(packPath, "manifest.json");
             string skinsJsonPath = Path.Combine(packPath, "skins.json");
 
-            if (!File.Exists(manifestPath)) error = "manifest.json does not exist.";
-            if (!IsJsonValid(manifestPath)) error = "manifest.json is invalid.";
-            if (!File.Exists(skinsJsonPath)) error = "skins.json does not exist.";
+            if (!File.Exists(manifestPath)) return Fail("manifest.json does not exist.");
+            if (!IsJsonValid(manifestPath)) return Fail("manifest.json is invalid.");
+            if (!File.Exists(skinsJsonPath)) return Fail("skins.json does not exist.");
 
-            if (isEncrypted) return (true, "");
+            if (isEncrypted) return (true, ""); // 暗号化済みは中身を読めない
 
-            if (!IsJsonValid(skinsJsonPath)) error = "skins.json is invalid.";
-
-            if (!await IsSkinValidAsync(skinsJsonPath)) error = "skins.json content is invalid.";
-
-            if (error != "")
-            {
-                Logger.Error(error);
-                return (false, error);
-            }
+            if (!IsJsonValid(skinsJsonPath)) return Fail("skins.json is invalid.");
+            if (!await IsSkinValidAsync(skinsJsonPath)) return Fail("skins.json content is invalid.");
 
             return (true, "");
+
+            static (bool, string) Fail(string msg) { Logger.Error(msg); return (false, msg); }
         }
 
         private static bool IsJsonValid(string jsonPath)
         {
             try
             {
-                string jsonContent = File.ReadAllText(jsonPath);
-                System.Text.Json.JsonDocument.Parse(jsonContent);
+                using var _ = JsonDocument.Parse(File.ReadAllText(jsonPath));
                 return true;
             }
-            catch (System.Text.Json.JsonException)
+            catch (Exception ex) when (ex is JsonException or IOException)
             {
                 return false;
             }
@@ -368,7 +345,7 @@ namespace skininjector_v2
             {
                 var data = JsonSerializer.Deserialize<Root>(jsonContent);
 
-                if (data is null || data.Skins.Length == 0)
+                if (data?.Skins is null || data.Skins.Length == 0)
                 {
                     Logger.Error("skins array is missing or empty.");
                     return false;
@@ -428,7 +405,7 @@ namespace skininjector_v2
                 // 警告がある場合はダイアログで続けるかを選択
                 if (warnings.Count > 0 && OnConfirm != null)
                 {
-                    var warningMessage = $"以下の警告があります:\n\n{string.Join("\n", warnings)}\n\n有効なスキン: {validCount}/{data.Skins.Length}\n\n続行しますか？";
+                    var warningMessage = $"スキンが正常に読み込まれない可能性があります。\n\n{string.Join("\n", warnings)}\n\n{data.Skins.Length}個のスキンのうち{data.Skins.Length-validCount}個がチェックに失敗しました。\n\n続行しますか？";
                     var shouldContinue = await OnConfirm(warningMessage);
                     if (!shouldContinue)
                     {

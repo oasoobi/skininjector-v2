@@ -2,17 +2,16 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
+using skininjector_v2.ViewModels;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
-using Windows.Storage.Pickers;
+
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
 
@@ -24,31 +23,38 @@ namespace skininjector_v2
     public sealed partial class HomePage : Page
     {
 
-        private List<PackInfo> PackNameList_;
+        public HomePageViewModel ViewModel { get; } = new();
 
-        private readonly string LEGACY_MINECRAFT_PATH = "%LocalAppData%\\Packages\\Microsoft.MinecraftUWP_8wekyb3d8bbwe\\LocalState\\premium_cache\\skin_packs";
-        private readonly string LEGACY_MINECRAFT_PREVIEW_PATH = "%LocalAppData\\Packages\\Microsoft.MinecraftWindowsBeta_8wekyb3d8bbwe\\LocalState\\premium_cache\\skin_packs";
-        private readonly string MINECRAFT_PATH = "%AppData%\\Minecraft Bedrock\\premium_cache\\skin_packs";
-        private readonly string MINECRAFT_PREVIEW_PATH = "%AppData%\\Minecraft Bedrock Preview\\premium_cache\\skin_packs";
 
-        private string currentTargetPath = "";
-        private Boolean isPreviewLegacy = false;
-        private Boolean isMinecraftLegacy = false;
+        private List<PackData> PackNameList_;
+
+        private readonly string _legacyMinecraftPath = "%LocalAppData%\\Packages\\Microsoft.MinecraftUWP_8wekyb3d8bbwe\\LocalState\\premium_cache\\skin_packs";
+        private readonly string _legacyMinecraftPreviewPath = "%LocalAppData%\\Packages\\Microsoft.MinecraftWindowsBeta_8wekyb3d8bbwe\\LocalState\\premium_cache\\skin_packs";
+        private readonly string _minecraftPath = "%AppData%\\Minecraft Bedrock\\premium_cache\\skin_packs";
+        private readonly string _minecraftPreviewPath = "%AppData%\\Minecraft Bedrock Preview\\premium_cache\\skin_packs";
+        
+        private static readonly string[] SupportedExtensions = { ".zip" };
+
+        private string _currentTargetPath = "";
+        private bool _usePreviewLegacy = false;
+        private bool _useMinecraftLegacy = false;
         private ContentDialog? _currentDialog;
 
-        private Boolean isPathSelected = false;
-        private Boolean isTargetPackSelected = false;
+        private bool _isPathSelected = false;
+        private bool _isTargetPackSelected = false;
 
-        private Boolean isExistMinecraft = false;
-        private Boolean isExistMinecraftPreview = false;
+        private bool _minecraftExists = false;
+        private bool _minecraftPreviewExists = false;
 
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
 
             Injector.OnProgress += UpDateProgress;
-            UpdateSkinPackList();
 
+            await Task.Yield();
+
+            UpdateSkinPackList();
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -57,6 +63,7 @@ namespace skininjector_v2
 
             Injector.OnProgress -= UpDateProgress;
         }
+
         public HomePage()
         {
             InitializeComponent();
@@ -76,171 +83,102 @@ namespace skininjector_v2
             Injector.OnConfirm = async (message) =>
             {
                 var tcs = new TaskCompletionSource<bool>();
+
                 _ = DispatcherQueue.TryEnqueue(async () =>
                 {
+                    if (_currentDialog != null)
+                    {
+                        tcs.SetResult(false);
+                        return;
+                    }
+
                     var dialog = new ContentDialog
                     {
-                        Title = "スキンの設定が一部間違っています。",
+                        Title = "警告",
                         Content = message,
                         PrimaryButtonText = "続行",
                         CloseButtonText = "キャンセル",
-                        XamlRoot = App.MainWindow.Content.XamlRoot
+                        XamlRoot = this.XamlRoot
                     };
-                    var result = await dialog.ShowAsync();
-                    tcs.SetResult(result == ContentDialogResult.Primary);
+
+                    _currentDialog = dialog;
+
+                    try
+                    {
+                        var result = await dialog.ShowAsync();
+                        tcs.SetResult(result == ContentDialogResult.Primary);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine(ex);
+                        tcs.SetException(ex);
+                    }
+                    finally
+                    {
+                        _currentDialog = null;
+                    }
                 });
+
                 return await tcs.Task;
             };
         }
 
-        private List<PackInfo> GetAllSkinPackData()
+        private List<PackData> LoadAllSkinPackData()
         {
-            if (currentTargetPath == "")
+            if (string.IsNullOrEmpty(_currentTargetPath))
             {
                 Logger.Info("Detecting Minecraft skin pack paths...");
 
-                if (Directory.Exists(Environment.ExpandEnvironmentVariables(MINECRAFT_PREVIEW_PATH)))
+                string previewPath = Environment.ExpandEnvironmentVariables(_minecraftPreviewPath);
+                string legacyPreviewPath = Environment.ExpandEnvironmentVariables(_legacyMinecraftPreviewPath);
+
+                string minecraftPath = Environment.ExpandEnvironmentVariables(_minecraftPath);
+                string legacyMinecraftPath = Environment.ExpandEnvironmentVariables(_legacyMinecraftPath);
+
+                if (Directory.Exists(previewPath))
                 {
                     Logger.Info("Found Minecraft Preview skin pack path.");
-                    currentTargetPath = Environment.ExpandEnvironmentVariables(MINECRAFT_PREVIEW_PATH);
-                    isExistMinecraftPreview = true;
-                    isPreviewLegacy = false;
+                    _currentTargetPath = previewPath;
+                    ViewModel.MinecraftPreviewExists = true;
+                    _usePreviewLegacy = false;
 
                 }
-                else if (Directory.Exists(Environment.ExpandEnvironmentVariables(LEGACY_MINECRAFT_PREVIEW_PATH)))
+                else if (Directory.Exists(legacyPreviewPath))
                 {
                     Logger.Info("Found legacy Minecraft Preview skin pack path.");
-                    currentTargetPath = Environment.ExpandEnvironmentVariables(LEGACY_MINECRAFT_PREVIEW_PATH);
-                    isExistMinecraftPreview = true;
-                    isPreviewLegacy = true;
+                    _currentTargetPath = legacyPreviewPath;
+                    ViewModel.MinecraftPreviewExists = true;
+                    _usePreviewLegacy = true;
                 }
 
-                if (Directory.Exists(Environment.ExpandEnvironmentVariables(MINECRAFT_PATH)))
+                if (Directory.Exists(minecraftPath))
                 {
                     Logger.Info("Found Minecraft skin pack path.");
-                    currentTargetPath = Environment.ExpandEnvironmentVariables(MINECRAFT_PATH);
-                    isExistMinecraft = true;
-                    isMinecraftLegacy = false;
+                    _currentTargetPath = minecraftPath;
+                    ViewModel.MinecraftExists = true;
+                    _useMinecraftLegacy = false;
                 }
-                else if (Directory.Exists(Environment.ExpandEnvironmentVariables(LEGACY_MINECRAFT_PATH)))
+                else if (Directory.Exists(legacyMinecraftPath))
                 {
                     Logger.Info("Found legacy Minecraft skin pack path.");
-                    currentTargetPath = Environment.ExpandEnvironmentVariables(LEGACY_MINECRAFT_PATH);
-                    isExistMinecraft = true;
-                    isMinecraftLegacy = true;
+                    _currentTargetPath = legacyMinecraftPath;
+                    ViewModel.MinecraftExists = true;
+                    _useMinecraftLegacy = true;
                 }
 
-                MinecraftEdtionBoxItem.IsEnabled = isExistMinecraft;
-                MinecraftPreviewEdtionBoxItem.IsEnabled = isExistMinecraftPreview;
-                if (isExistMinecraft && isExistMinecraftPreview)
-                {
-                    EditionChangedBox.IsEnabled = true;
-                }
-                if (isExistMinecraft)
-                {
-                    EditionChangedBox.SelectedIndex = 0;
-                }
-                else if (isExistMinecraftPreview)
-                {
-                    EditionChangedBox.SelectedIndex = 1;
-                }
-                if (!isExistMinecraft && !isExistMinecraftPreview)
+                MinecraftEdtionBoxItem.IsEnabled = ViewModel.MinecraftExists;
+                MinecraftPreviewEdtionBoxItem.IsEnabled = ViewModel.MinecraftPreviewExists;
+                
+                if (!ViewModel.MinecraftExists && !ViewModel.MinecraftPreviewExists)
                 {
                     Logger.Error("Minecraft skin pack path not found.");
                     ShowErrorMsg("Minecraftが見つかりませんでした。インストールされているかを確認してください。");
                 }
             }
-
-            string targetPath = currentTargetPath;
-
-            var packList = new List<PackInfo>();
-
-            Logger.Info("Getting All Skinpacks...");
-
-            // zip 化・拡張子削除されたファイル形式に対応
-            foreach (var filePath in Directory.GetFiles(targetPath))
-            {
-                Logger.Info($"Checking skinpack file: {filePath}");
-
-                if (!Utils.IsZipFile(filePath))
-                {
-                    Logger.Info($"Skipping non-zip file: {filePath}");
-                    continue;
-                }
-
-                string? extractedRoot = Utils.ExtractZipToTempFolder(filePath);
-                if (extractedRoot == null) continue;
-
-                string manifestPath = System.IO.Path.Combine(extractedRoot, "manifest.json");
-
-                try
-                {
-                    string content = File.ReadAllText(manifestPath);
-                    var json = JsonObject.Parse(content);
-                    if (content == null || json == null) continue;
-
-                    string? packName = json["header"]?["name"]?.GetValue<string>();
-                    string? packUUID = json["header"]?["uuid"]?.GetValue<string>();
-                    if (packName == null)
-                    {
-                        packName = "Unknown";
-                        packList.Add(new PackInfo
-                        {
-                            FolderPath = filePath,
-                            PackName = packName,
-                            PackUUID = packUUID
-
-                        });
-                        Logger.Info("Pack name not found in manifest, skipping...");
-                        continue;
-                    }
-
-                    packName = packName.Replace("\n", "").Replace("\r", "");
-                    string textsFolder = System.IO.Path.Combine(extractedRoot, "texts");
-                    if (Directory.Exists(textsFolder))
-                    {
-                        Logger.Info("Looking for localized pack name...");
-                        string japaneseFilePath = System.IO.Path.Combine(textsFolder, "ja_JP.lang");
-                        string englishFilePath = System.IO.Path.Combine(textsFolder, "en_US.lang");
-                        Regex regex = new(@"^skinpack\.[^=\s]+=(.*\S.*)$", RegexOptions.Multiline);
-                        if (File.Exists(japaneseFilePath))
-                        {
-                            var text = File.ReadAllText(japaneseFilePath).ToString();
-                            Logger.Info("Found Japanese localization file.");
-                            MatchCollection matches = regex.Matches(text);
-                            if (matches.Count > 0)
-                            {
-                                packName = matches[0].Groups[1].Value.Trim();
-                                Logger.Info("Using Japanese localized pack name: " + packName);
-                            }
-                        }
-                        else if (File.Exists(englishFilePath))
-                        {
-                            var text = File.ReadAllText(englishFilePath).ToString();
-                            MatchCollection matches = regex.Matches(text);
-                            if (matches.Count > 0)
-                            {
-                                packName = matches[0].Groups[1].Value.Trim();
-                                Logger.Info("Using English localized pack name: " + packName);
-                            }
-                        }
-                    }
-
-                    Logger.Info($"Found pack: {packName}");
-                    packList.Add(new PackInfo
-                    {
-                        FolderPath = filePath,
-                        PackName = packName,
-                        PackUUID = packUUID
-                    });
-                }
-                catch (Exception ex)
-                {
-                    Logger.Error(manifestPath + " is invalid: " + ex.Message);
-                    return packList;
-                }
-            }
-            return packList;
+            
+            Logger.Info("Getting All SkinPacks...");
+            
+            return PackUtils.ReadAllPacks(_currentTargetPath);
         }
 
         private void PackItem_RightTapped(object sender, RightTappedRoutedEventArgs e)
@@ -248,7 +186,7 @@ namespace skininjector_v2
             var textBlock = sender as TextBlock;
             if (textBlock == null) return;
 
-            var packInfo = textBlock.DataContext as PackInfo;
+            var packInfo = textBlock.DataContext as PackData;
             if (packInfo == null) return;
 
 
@@ -288,13 +226,13 @@ namespace skininjector_v2
                 }
             };
 
-            var copyUUIDItem = new MenuFlyoutItem { Text = "このスキンパックのUUIDをコピー" };
-            copyUUIDItem.Click += (s, args) =>
+            var copyUuidItem = new MenuFlyoutItem { Text = "このスキンパックのUUIDをコピー" };
+            copyUuidItem.Click += (s, args) =>
             {
-                if (packInfo.PackUUID != null)
+                if (packInfo.PackUuid != null)
                 {
                     var dataPackage = new DataPackage();
-                    dataPackage.SetText(packInfo.PackUUID);
+                    dataPackage.SetText(packInfo.PackUuid);
                     Clipboard.SetContent(dataPackage);
                 }
                 else
@@ -305,39 +243,51 @@ namespace skininjector_v2
 
             menu.Items.Add(openItem);
             menu.Items.Add(deleteItem);
-            menu.Items.Add(copyUUIDItem);
+            menu.Items.Add(copyUuidItem);
 
             // メニュー表示
             menu.ShowAt(textBlock, e.GetPosition(textBlock));
         }
+        
+        private static bool IsSupportedItem(IStorageItem item) =>
+            item is StorageFolder ||
+            (item is StorageFile file &&
+             SupportedExtensions.Contains(file.FileType.ToLowerInvariant()));
 
-        private void WindowDragEnter(object sender, DragEventArgs e)
+        private async void WindowDragEnter(object sender, DragEventArgs e)
         {
-            if (e.DataView.Contains(StandardDataFormats.StorageItems))
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+
+            // awaitするので、Deferralを取らないと判定前にドラッグ処理が終わる
+            var deferral = e.GetDeferral();
+            try
             {
-                var items = e.DataView.GetStorageItemsAsync().AsTask().Result;
-                if (items.Count > 0 && items[0] is StorageFolder)
+                var items = await e.DataView.GetStorageItemsAsync();
+                if (items.Count > 0 && IsSupportedItem(items[0]))
                 {
                     e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
                 }
             }
-        }
-
-        private async void WindowDrag(object sender, Microsoft.UI.Xaml.DragEventArgs e)
-        {
-            if (e.DataView.Contains(StandardDataFormats.StorageItems))
+            finally
             {
-                var items = await e.DataView.GetStorageItemsAsync();
-
-                if (items.Count > 0 && items[0] is StorageFolder folder)
-                {
-                    SelectedSkinPackPathBox.Text = folder.Path;
-                    isPathSelected = true;
-                }
+                deferral.Complete();
             }
         }
 
-        private void EditonChanged(object sender, SelectionChangedEventArgs e)
+
+        private async void WindowDrag(object sender, DragEventArgs e)
+        {
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+
+            var items = await e.DataView.GetStorageItemsAsync();
+
+            if (items.Count > 0 && IsSupportedItem(items[0]))
+            {
+                SelectedSkinPackPathBox.Text = items[0].Path;
+            }
+        }
+
+        private void EditionChanged(object sender, SelectionChangedEventArgs e)
         {
             var comboBox = sender as ComboBox;
             if (comboBox?.SelectedItem is not ComboBoxItem selectedItem) return;
@@ -351,19 +301,19 @@ namespace skininjector_v2
 
                 if (isMinecraft)
                 {
-                    ChangedPath.Text = Environment.ExpandEnvironmentVariables(MINECRAFT_PATH);
-                    currentTargetPath = Environment.ExpandEnvironmentVariables(
-                        isMinecraftLegacy ? LEGACY_MINECRAFT_PATH : MINECRAFT_PATH);
+                    ChangedPath.Text = Environment.ExpandEnvironmentVariables(_minecraftPath);
+                    _currentTargetPath = Environment.ExpandEnvironmentVariables(
+                        _useMinecraftLegacy ? _legacyMinecraftPath : _minecraftPath);
                 }
                 else
                 {
-                    ChangedPath.Text = Environment.ExpandEnvironmentVariables(MINECRAFT_PREVIEW_PATH);
-                    currentTargetPath = Environment.ExpandEnvironmentVariables(isPreviewLegacy ? LEGACY_MINECRAFT_PREVIEW_PATH : MINECRAFT_PREVIEW_PATH);
+                    ChangedPath.Text = Environment.ExpandEnvironmentVariables(_minecraftPreviewPath);
+                    _currentTargetPath = Environment.ExpandEnvironmentVariables(_usePreviewLegacy ? _legacyMinecraftPreviewPath : _minecraftPreviewPath);
                 }
 
                 try
                 {
-                    isTargetPackSelected = false;
+                    _isTargetPackSelected = false;
                     UpdateSkinPackList();
                 }
                 catch (Exception ex)
@@ -377,7 +327,7 @@ namespace skininjector_v2
         {
             try
             {
-                PackNameList_ = GetAllSkinPackData();
+                PackNameList_ = LoadAllSkinPackData();
 
                 DeleteSkinDataBtn.IsEnabled = false;
                 {
@@ -399,29 +349,22 @@ namespace skininjector_v2
             }
         }
 
-        public void UpDateProgress(int progress)
+        private void UpDateProgress(int progress)
         {
             InjectProgress.Value = progress;
         }
 
         private void PathChanged(object sender, TextChangedEventArgs e)
         {
-            var textBox = sender as TextBox;
-            if (textBox == null)
+            if (sender is not TextBox textBox)
             {
-                isPathSelected = false;
+                _isPathSelected = false;
+                return;
             }
-            else
-            {
-                if (Directory.Exists(textBox.Text))
-                {
-                    isPathSelected = true;
-                }
-                else
-                {
-                    isPathSelected = false;
-                }
-            }
+
+            string path = textBox.Text.Trim();
+            _isPathSelected = Directory.Exists(path) ||
+                              (File.Exists(path) && SupportedExtensions.Contains(Path.GetExtension(path).ToLowerInvariant()));
         }
 
         private void TargetPackChanged(object sender, SelectionChangedEventArgs e)
@@ -431,7 +374,7 @@ namespace skininjector_v2
             {
                 if (listView.SelectedIndex != -1)
                 {
-                    isTargetPackSelected = true;
+                    _isTargetPackSelected = true;
                     DeleteSkinDataBtn.IsEnabled = true;
 
                 }
@@ -440,24 +383,26 @@ namespace skininjector_v2
 
         private async void Inject(object sender, RoutedEventArgs e)
         {
-            var packInfo = PackNameListView.SelectedItem as PackInfo;
+            var packInfo = PackNameListView.SelectedItem as PackData;
 
-            if (!isPathSelected || packInfo == null || packInfo?.FolderPath == null)
+            if (!_isPathSelected || packInfo?.FolderPath == null)
             {
-                this.ShowErrorMsg("置き換え先のスキンパックが選択されていません。");
+                Logger.Info(_isPathSelected.ToString());
+                Logger.Info(packInfo?.FolderPath);
+                this.ShowErrorMsg("置き換え元のスキンパックが選択されていません。");
                 return;
             }
 
-            if (!isTargetPackSelected)
+            if (!_isTargetPackSelected)
             {
-                this.ShowErrorMsg("置き換え元のスキンパックが選択されていません。");
+                this.ShowErrorMsg("置き換え先のスキンパックが選択されていません。");
                 return;
             }
 
 
             if (!File.Exists(packInfo.FolderPath) && !Directory.Exists(packInfo.FolderPath))
             {
-                this.ShowErrorMsg("置き換え先のスキンパックのパスが存在しません。");
+                this.ShowErrorMsg("置き換え元のスキンパックのパスが存在しません。");
                 InjectProgress.Value = 0;
                 return;
             }
@@ -467,8 +412,6 @@ namespace skininjector_v2
             bool success = false;
             try
             {
-                string currentDiretory = Directory.GetCurrentDirectory();
-
                 string sourcePath = SelectedSkinPackPathBox.Text;
 
                 if (targetPath == null)
@@ -477,7 +420,7 @@ namespace skininjector_v2
                     return;
                 }
 
-                this.DisableUIElements();
+                this.DisableUiElements();
 
                 await Injector.ExecuteInjectionAsync(sourcePath, targetPath, EncryptCheckBox.IsChecked ?? true);
                 success = true;
@@ -488,14 +431,14 @@ namespace skininjector_v2
             }
             finally
             {
-                EnableUIElements();
+                EnableUiElements();
                 if (success)
                 {
                     this.ShowMsg("処理が正常に終了しました。");
                 }
             }
         }
-        private void DisableUIElements()
+        private void DisableUiElements()
         {
             PackNameListView.IsEnabled = false;
             SelectedSkinPackPathBox.IsEnabled = false;
@@ -507,13 +450,13 @@ namespace skininjector_v2
             SearchBox.IsEnabled = false;
         }
 
-        private void EnableUIElements()
+        private void EnableUiElements()
         {
             PackNameListView.IsEnabled = true;
             SelectedSkinPackPathBox.IsEnabled = true;
             SelectSkinPackPathBtn.IsEnabled = true;
             EncryptCheckBox.IsEnabled = true;
-            EditionChangedBox.IsEnabled = isExistMinecraft && isExistMinecraftPreview;
+            EditionChangedBox.IsEnabled = ViewModel.MinecraftExists && ViewModel.MinecraftPreviewExists;
             InjectBtn.IsEnabled = true;
             DeleteSkinDataBtn.IsEnabled = true;
             SearchBox.IsEnabled = true;
@@ -521,27 +464,33 @@ namespace skininjector_v2
 
         private async void SelectSkinPackFolder(object sender, RoutedEventArgs e)
         {
-
-            var folderPicker = new Windows.Storage.Pickers.FolderPicker();
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
-            WinRT.Interop.InitializeWithWindow.Initialize(folderPicker, hwnd);
-
-
-            // ダイアログの開始ディレクトリを設定
-            folderPicker.SuggestedStartLocation = PickerLocationId.Desktop;
-
-            // フォルダ選択ダイアログを表示
-            StorageFolder selectedFolder = await folderPicker.PickSingleFolderAsync();
-            if (selectedFolder != null)
+            var picker = new Microsoft.Windows.Storage.Pickers.FolderPicker(App.MainWindow.AppWindow.Id)
             {
-                SelectedSkinPackPathBox.Text = selectedFolder.Path;
-                isPathSelected = true;
+                SuggestedStartLocation = Microsoft.Windows.Storage.Pickers.PickerLocationId.Desktop
+            };
+
+            var result = await picker.PickSingleFolderAsync();
+            if (result != null)
+            {
+                SelectedSkinPackPathBox.Text = result.Path;
+            }
+        }
+
+        private async void SelectSkinPackFile(object sender, RoutedEventArgs e)
+        {
+            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(App.MainWindow.AppWindow.Id);
+            picker.FileTypeFilter.Add(".zip");
+            
+            var result = await picker.PickSingleFileAsync();
+            if (result != null)
+            {
+                SelectedSkinPackPathBox.Text = result.Path;
             }
         }
 
         private void DeleteSkinData(object sender, RoutedEventArgs e)
         {
-            var packInfo = PackNameListView.SelectedItem as PackInfo;
+            var packInfo = PackNameListView.SelectedItem as PackData;
             if (packInfo == null)
             {
                 this.ShowErrorMsg("復元するスキンパックが選択されていません。");
@@ -567,7 +516,7 @@ namespace skininjector_v2
                 this.ShowMsg("スキンデータを復元する準備ができました。マイクラの更衣室でスキンパックを再読み込みすることで復元されます。(復元するまでSkinInjector上には表示されません。)");
                 UpdateSkinPackList();
                 DeleteSkinDataBtn.IsEnabled = false;
-                isTargetPackSelected = false;
+                _isTargetPackSelected = false;
             }
         }
 
@@ -593,7 +542,7 @@ namespace skininjector_v2
                 this.ShowMsg("スキンデータを復元する準備ができました。マイクラの更衣室でスキンパックを再読み込みすることで復元されます。(復元するまでSkinInjector上には表示されません。)");
                 UpdateSkinPackList();
                 DeleteSkinDataBtn.IsEnabled = false;
-                isTargetPackSelected = false;
+                _isTargetPackSelected = false;
             }
         }
 
@@ -601,12 +550,20 @@ namespace skininjector_v2
         {
             if (_currentDialog != null) return;
 
+            var xamlRoot = this.XamlRoot;
+
+            if (xamlRoot == null)
+            {
+                Debug.WriteLine("HomePage の XamlRoot が null です");
+                return;
+            }
+
             var dialog = new ContentDialog
             {
                 Title = "エラーが発生しました。",
                 Content = $"{text}",
                 CloseButtonText = "OK",
-                XamlRoot = App.MainWindow.Content.XamlRoot
+                XamlRoot = this.XamlRoot
             };
             _currentDialog = dialog;
             InjectProgress.Value = 0;
@@ -624,7 +581,7 @@ namespace skininjector_v2
                 Title = "成功",
                 Content = $"{text}",
                 CloseButtonText = "OK",
-                XamlRoot = App.MainWindow.Content.XamlRoot
+                XamlRoot = this.XamlRoot
 
             };
             _currentDialog = dialog;
@@ -646,7 +603,7 @@ namespace skininjector_v2
                 if (Guid.TryParse(searchText, out Guid guid)) //uuid検索
                 {
                     var filteredByUUID = PackNameList_
-                        .Where(p => p.PackUUID != null && p.PackUUID.Equals(guid.ToString(), StringComparison.OrdinalIgnoreCase))
+                        .Where(p => p.PackUuid != null && p.PackUuid.Equals(guid.ToString(), StringComparison.OrdinalIgnoreCase))
                         .ToList();
                     PackNameListView.ItemsSource = filteredByUUID;
                 }
@@ -660,7 +617,7 @@ namespace skininjector_v2
             }
 
             // 選択状態をリセット
-            isTargetPackSelected = false;
+            _isTargetPackSelected = false;
             DeleteSkinDataBtn.IsEnabled = false;
         }
 
@@ -676,11 +633,11 @@ namespace skininjector_v2
 
     }
 
-    public class PackInfo
+    public class PackData
     {
         public string? FolderPath { get; set; }
         public string? PackName { get; set; }
 
-        public string? PackUUID { get; set; }
+        public string? PackUuid { get; set; }
     }
 }

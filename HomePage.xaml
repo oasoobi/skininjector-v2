@@ -6,68 +6,122 @@
     xmlns:local="using:skininjector_v2"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d"
-    >
+    mc:Ignorable="d">
 
-    <Grid x:Name="DDFolder" AllowDrop="True" DragEnter="WindowDragEnter" Drop="WindowDrag">
+    <!-- Background が無いと、空白部分ではドラッグ&ドロップを受け取れない -->
+    <Grid x:Name="DDFolder"
+          Background="Transparent"
+          AllowDrop="True"
+          DragEnter="WindowDragEnter"
+          Drop="WindowDrag"
+          Padding="16"
+          RowSpacing="8">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition />
+            <RowDefinition Height="Auto" />  <!-- パス入力 + 選択 + エディション -->
+            <RowDefinition Height="Auto" />  <!-- 保存先 -->
+            <RowDefinition Height="*" />     <!-- 検索 + 一覧 -->
+            <RowDefinition Height="Auto" />  <!-- 下のボタン列 -->
         </Grid.RowDefinitions>
-        <Grid Width="1000" Height="600" Grid.Row="1">
-            <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Width="800" Margin="0 0 0 6">
 
-                    <TextBox PlaceholderText="スキンパックのパスを選択" x:Name="SelectedSkinPackPathBox" Width="550" TextChanged="PathChanged"/>
+        <!-- 1行目 -->
+        <Grid Grid.Row="0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-                    <Button Margin="5 0 5 0" Width="60" Click="SelectSkinPackFolder" x:Name="SelectSkinPackPathBtn">選択</Button>
+            <TextBox x:Name="SelectedSkinPackPathBox"
+                     Grid.Column="0"
+                     PlaceholderText="スキンパックのパスを選択"
+                     TextChanged="PathChanged" />
 
-                    <ComboBox x:Name="EditionChangedBox" Width="180" SelectionChanged="EditonChanged">
-                        <ComboBoxItem x:Name="MinecraftEdtionBoxItem">Minecraft</ComboBoxItem>
-                        <ComboBoxItem x:Name="MinecraftPreviewEdtionBoxItem">Minecraft Preview</ComboBoxItem>
-                    </ComboBox>
-                </StackPanel>
-                <TextBlock Text="スキンデータの保存先のパス:" Margin="5 0 0 5"/>
-                <TextBox IsReadOnly="True" x:Name="ChangedPath" Width="800"></TextBox>
-                <Border/>
-                <StackPanel Width="800" Height="460" Margin="0 6 0 0" CornerRadius="4">
-                    <StackPanel Orientation="Horizontal" Margin="0 0 0 4">
-                        <TextBox x:Name="SearchBox" 
-                                 PlaceholderText="パック名またはUUIDで検索..." 
-                                 Width="761"
-                                 Margin="0 0 5 0"
-                                 TextChanged="SearchBox_TextChanged"/>
-                        <Button x:Name="ReloadBtn" 
-                                Click="ReloadSkinPackList" 
-                                Margin="0 0 0 0"
-                                Padding="0 0 0 0"
-                                Width="32" 
-                                Height="32"
-                                ToolTipService.ToolTip="一覧を更新">
-                            <FontIcon Glyph="&#xE72C;" FontSize="12"/>
-                        </Button>
-                    </StackPanel>
-                    <ListView x:Name="PackNameListView" 
-                              ItemsSource="{Binding PackNameList}" 
-                              ScrollViewer.VerticalScrollMode="Enabled" 
-                              Height="420" 
-                              SelectionChanged="TargetPackChanged">
-                        <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="local:PackInfo">
-                                <TextBlock Text="{Binding PackName}" RightTapped="PackItem_RightTapped"></TextBlock>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0 6 0 0">
-                    <CheckBox IsChecked="True" x:Name="EncryptCheckBox" Margin="0 4 0 0" Width="120">暗号化を行う</CheckBox>
-                    <Button x:Name="InjectBtn" Click="Inject" Margin="0 0 4 0" Width="60" Style="{StaticResource AccentButtonStyle}" Content="Inject"/>
+            <DropDownButton x:Name="SelectSkinPackPathBtn" Grid.Column="1" Content="選択">
+                <DropDownButton.Flyout>
+                    <MenuFlyout>
+                        <MenuFlyoutItem Text="ファイルから選択" Click="SelectSkinPackFile" />
+                        <MenuFlyoutItem Text="フォルダから選択" Click="SelectSkinPackFolder" />
+                    </MenuFlyout>
+                </DropDownButton.Flyout>
+            </DropDownButton>
 
-                    <Button Margin="0 0 4 0" Width="125" Click="DeleteSkinData" x:Name="DeleteSkinDataBtn">スキンデータを復元</Button>
-                    <Button x:Name="InjectHistoryButton" Margin="0 0 4 0" Width="90" Content="履歴を表示" Click="InjectHistoryButton_Click"/>
-                    <ProgressBar x:Name="InjectProgress" Width="394" Height="20" Value="0"/>
-                </StackPanel>
-            </StackPanel>
+            <ComboBox x:Name="EditionChangedBox"
+                      Grid.Column="2"
+                      IsEnabled="{x:Bind ViewModel.EditionChangedEnabled, Mode=OneWay}"
+                      SelectedIndex="{x:Bind ViewModel.SelectedEditionIndex, Mode=OneWay}"
+                      SelectionChanged="EditionChanged">
+                <ComboBoxItem x:Name="MinecraftEdtionBoxItem">Minecraft</ComboBoxItem>
+                <ComboBoxItem x:Name="MinecraftPreviewEdtionBoxItem">Minecraft Preview</ComboBoxItem>
+            </ComboBox>
+        </Grid>
+
+        <!-- 保存先 -->
+        <StackPanel Grid.Row="1" Spacing="4">
+            <TextBlock Text="スキンデータの保存先のパス:" Margin="4,0,0,0" />
+            <TextBox x:Name="ChangedPath" IsReadOnly="True" />
+        </StackPanel>
+
+        <!-- 検索 + 一覧(余った高さを全部使う) -->
+        <Grid Grid.Row="2" RowSpacing="4">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBox x:Name="SearchBox"
+                         Grid.Column="0"
+                         PlaceholderText="パック名またはUUIDで検索..."
+                         TextChanged="SearchBox_TextChanged" />
+
+                <Button x:Name="ReloadBtn"
+                        Grid.Column="1"
+                        VerticalAlignment="Stretch"
+                        Click="ReloadSkinPackList"
+                        ToolTipService.ToolTip="一覧を更新">
+                    <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                </Button>
+            </Grid>
+
+            <ListView x:Name="PackNameListView"
+                      Grid.Row="1"
+                      SelectionChanged="TargetPackChanged">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="local:PackData">
+                        <TextBlock Text="{x:Bind PackName}" RightTapped="PackItem_RightTapped" />
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Grid>
+
+        <!-- 下のボタン列: プログレスバーが余った幅を使う -->
+        <Grid Grid.Row="3" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <CheckBox x:Name="EncryptCheckBox" Grid.Column="0" IsChecked="True" Content="暗号化を行う" />
+
+            <Button x:Name="InjectBtn" Grid.Column="1" Content="Inject"
+                    Style="{StaticResource AccentButtonStyle}" Click="Inject" />
+
+            <Button x:Name="DeleteSkinDataBtn" Grid.Column="2" Content="スキンデータを復元"
+                    Click="DeleteSkinData" />
+
+            <Button x:Name="InjectHistoryButton" Grid.Column="3" Content="履歴を表示"
+                    Click="InjectHistoryButton_Click" />
+
+            <ProgressBar x:Name="InjectProgress" Grid.Column="4" Value="0"
+                         VerticalAlignment="Center" />
         </Grid>
     </Grid>
 </Page>
