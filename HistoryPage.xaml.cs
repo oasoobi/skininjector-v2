@@ -203,7 +203,7 @@ namespace skininjector_v2
                       ShowErrorMsg("対象のフォルダが削除されています。");
                         return;
                     }
-                    if (!Directory.Exists(item.SourcePack.FolderPath))
+                    if (!File.Exists(item.SourcePack.FolderPath) && !Directory.Exists(item.SourcePack.FolderPath))
                     {
                         ShowErrorMsg("置き換え元のフォルダが削除されています。");
                         return;
@@ -244,7 +244,7 @@ namespace skininjector_v2
                         ShowErrorMsg("対象のフォルダが削除されています。");
                         return;
                     }
-                    if (!Directory.Exists(item.SourcePack.FolderPath))
+                    if (!File.Exists(item.SourcePack.FolderPath) && !Directory.Exists(item.SourcePack.FolderPath))
                     {
                         ShowErrorMsg("置き換え元のフォルダが削除されています。");
                         return;
@@ -284,7 +284,7 @@ namespace skininjector_v2
                         ShowErrorMsg("対象のフォルダが削除されています。");
                         return;
                     }
-                    if (!Directory.Exists(item.SourcePack.FolderPath))
+                    if (!File.Exists(item.SourcePack.FolderPath) && !Directory.Exists(item.SourcePack.FolderPath))
                     {
                         ShowErrorMsg("置き換え元のフォルダが削除されています。");
                         return;
