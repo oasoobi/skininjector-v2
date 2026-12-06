@@ -249,7 +249,7 @@ namespace skininjector_v2
                         ShowErrorMsg("置き換え元のフォルダが削除されています。");
                         return;
                     }
-                    await Injector.ExecuteInjectionAsync(item.SourcePack.FolderPath, item.TargetPack.FolderPath, true);
+                    await Injector.ExecuteInjectionAsync(item.SourcePack.FolderPath, item.TargetPack.FolderPath, false);
                     success = true;
                 }
                 catch (Exception ex)
@@ -289,7 +289,7 @@ namespace skininjector_v2
                         ShowErrorMsg("置き換え元のフォルダが削除されています。");
                         return;
                     }
-                    await Injector.ExecuteInjectionAsync(item.SourcePack.FolderPath, item.TargetPack.FolderPath, false);
+                    await Injector.ExecuteInjectionAsync(item.SourcePack.FolderPath, item.TargetPack.FolderPath, true);
                     success = true;
                 }
                 catch (Exception ex)
