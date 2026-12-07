@@ -14,16 +14,18 @@
 		<conv:StringToVisibilityConverter x:Key="StringToVisibility"/>
 		<conv:StatusSuccessVisibilityConverter  x:Key="StatusSuccessVisibility"/>
 		<conv:StatusFailedVisibilityConverter x:Key="StatusFailedVisibility"/>
+		<conv:BooleanToVisibilityConverter x:Key="BooleanToVisibility"/>
 	</Page.Resources>
 	<ContentControl x:Name="ContentRoot" HorizontalContentAlignment="Stretch"
-                VerticalContentAlignment="Stretch" Padding="16">
+                VerticalContentAlignment="Stretch" Padding="16"
+                IsEnabled="{x:Bind ViewModel.IsUiEnabled, Mode=OneWay}">
 		<Grid>
 			<Grid.RowDefinitions>
 				<RowDefinition Height="Auto"/>
 				<RowDefinition Height="*"/>
 			</Grid.RowDefinitions>
 			<StackPanel Padding="0 0 0 12" Spacing="8" Grid.Row="0">
-				<Button Click="BackToHomeButton_Click">
+				<Button Command="{x:Bind ViewModel.BackToHomeCommand}">
 					<StackPanel Orientation="Horizontal" Spacing="8">
 						<FontIcon Glyph="&#xE72B;" FontSize="14"/>
 						<TextBlock Text="ホームに戻る"/>
@@ -36,11 +38,17 @@
 						<ColumnDefinition Width="Auto"/>
 					</Grid.ColumnDefinitions>
 					<TextBlock Text="履歴" FontWeight="Bold" FontSize="24" Grid.Column="0"/>
-					<Button Content="すべての履歴を削除する" Style="{StaticResource AccentButtonStyle}" Grid.Column="2" x:Name="DeleteAllHistoryButton" Click="DeleteAllHistoryButton_Click"/>
+					<Button Content="すべての履歴を削除する"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Grid.Column="2"
+                            IsEnabled="{x:Bind ViewModel.HasHistory, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.DeleteAllHistoryCommand}"/>
 				</Grid>
 			</StackPanel>
-			<ScrollViewer Grid.Row="1" x:Name="HistoryScrollViewer">
-					<ItemsRepeater x:Name="HistoryRepeater" ItemsSource="{Binding History}">
+			<ScrollViewer Grid.Row="1"
+                          x:Name="HistoryScrollViewer"
+                          Visibility="{Binding ViewModel.HasHistory, ElementName=Root, Converter={StaticResource BooleanToVisibility}}">
+					<ItemsRepeater x:Name="HistoryRepeater" ItemsSource="{x:Bind ViewModel.History}">
                         <ItemsRepeater.Layout>
                             <StackLayout Orientation="Vertical" Spacing="12"/>
                         </ItemsRepeater.Layout>
@@ -66,15 +74,23 @@
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                                            <SplitButton Content="再実行" Click="ReRun_Click">
+                                            <SplitButton Content="再実行"
+                                                         Command="{Binding ElementName=Root, Path=ViewModel.RerunCommand}"
+                                                         CommandParameter="{Binding}">
                                                 <SplitButton.Flyout>
                                                     <MenuFlyout>
-                                                        <MenuFlyoutItem Text="元のパックを復元(スキンの再読み込みが必要)" Click="Restore_Click"/>
+                                                        <MenuFlyoutItem Text="元のパックを復元(スキンの再読み込みが必要)"
+                                                                        Command="{Binding ElementName=Root, Path=ViewModel.RestoreCommand}"
+                                                                        CommandParameter="{Binding}"/>
                                                         
                                                         <MenuFlyoutSeparator/>
-                                                        <MenuFlyoutItem Text="暗号化して再実行" Click="ReRunEnc_Click"/>
+                                                        <MenuFlyoutItem Text="暗号化して再実行"
+                                                                        Command="{Binding ElementName=Root, Path=ViewModel.RerunEncryptedCommand}"
+                                                                        CommandParameter="{Binding}"/>
 
-                                                        <MenuFlyoutItem Text="暗号化せずに再実行" Click="ReRunNoEnc_Click"/>
+                                                        <MenuFlyoutItem Text="暗号化せずに再実行"
+                                                                        Command="{Binding ElementName=Root, Path=ViewModel.RerunUnencryptedCommand}"
+                                                                        CommandParameter="{Binding}"/>
                                                         
                                                     </MenuFlyout>
                                                 </SplitButton.Flyout>
@@ -112,7 +128,7 @@
 														<Run Text="UUID: "/>
 														<Run Text="{Binding TargetPack.PackUuid}"/>
                                                 </TextBlock>
-                                                <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Grid.Column="1" Command="{Binding ElementName=Root, Path=CopyCommand}" CommandParameter="{Binding TargetPack.PackUuid}">
+                                                <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Grid.Column="1" Command="{Binding ElementName=Root, Path=ViewModel.CopyCommand}" CommandParameter="{Binding TargetPack.PackUuid}">
                                                     <FontIcon Glyph="&#xE8C8;" VerticalAlignment="Center"/>
                                                 </AppBarButton>
                                             </Grid>
@@ -127,10 +143,10 @@
 														<Run Text="{Binding TargetPack.FolderPath}"/>
                                                 </TextBlock>
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
-                                                    <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Command="{Binding ElementName=Root, Path=CopyCommand}" CommandParameter="{Binding TargetPack.FolderPath}">
+                                                    <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Command="{Binding ElementName=Root, Path=ViewModel.CopyCommand}" CommandParameter="{Binding TargetPack.FolderPath}">
                                                         <FontIcon Glyph="&#xE8C8;" VerticalAlignment="Center"/>
                                                     </AppBarButton>
-                                                    <Button Content="フォルダを開く" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OpenFolder" Tag="{Binding TargetPack.FolderPath}"/>
+                                                    <Button Content="フォルダを開く" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Command="{Binding ElementName=Root, Path=ViewModel.OpenFolderCommand}" CommandParameter="{Binding TargetPack.FolderPath}"/>
                                                 </StackPanel>
                                             </Grid>
                                         </StackPanel>
@@ -150,7 +166,7 @@
 														<Run Text="UUID: "/>
 														<Run Text="{Binding SourcePack.PackUuid}"/>
                                                 </TextBlock>
-                                                <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Grid.Column="1" Command="{Binding ElementName=Root, Path=CopyCommand}" CommandParameter="{Binding SourcePack.PackUuid}">
+                                                <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Grid.Column="1" Command="{Binding ElementName=Root, Path=ViewModel.CopyCommand}" CommandParameter="{Binding SourcePack.PackUuid}">
                                                     <FontIcon Glyph="&#xE8C8;" VerticalAlignment="Center"/>
                                                 </AppBarButton>
                                             </Grid>
@@ -165,13 +181,15 @@
 														<Run Text="{Binding SourcePack.FolderPath}"/>
                                                 </TextBlock>
                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
-                                                    <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Command="{Binding ElementName=Root, Path=CopyCommand}" CommandParameter="{Binding SourcePack.FolderPath}">
+                                                    <AppBarButton VerticalAlignment="Center" Height="46" Width="38" Command="{Binding ElementName=Root, Path=ViewModel.CopyCommand}" CommandParameter="{Binding SourcePack.FolderPath}">
                                                         <FontIcon Glyph="&#xE8C8;" VerticalAlignment="Center"/>
                                                     </AppBarButton>
-                                                    <Button Content="フォルダを開く" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OpenFolder" Tag="{Binding SourcePack.FolderPath}"/>
+                                                    <Button Content="フォルダを開く" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Command="{Binding ElementName=Root, Path=ViewModel.OpenFolderCommand}" CommandParameter="{Binding SourcePack.FolderPath}"/>
                                                 </StackPanel>
                                             </Grid>
-                                            <Button Content="この履歴を削除する" Click="RemoveHistoryButton_Click" Tag="{Binding Id}" />
+                                            <Button Content="この履歴を削除する"
+                                                    Command="{Binding ElementName=Root, Path=ViewModel.RemoveHistoryCommand}"
+                                                    CommandParameter="{Binding}" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Expander.Content>
@@ -185,7 +203,7 @@
 					   HorizontalAlignment="Center"
 					   VerticalAlignment="Center"
 					   Spacing="8"
-					   Visibility="Collapsed"
+					   Visibility="{Binding ViewModel.HasHistory, ElementName=Root, Converter={StaticResource BooleanToVisibility}, ConverterParameter=Invert}"
 					   Grid.Row="1">
 				<FontIcon Glyph="&#xE81C;" FontSize="48"/>
 				<TextBlock Text="履歴はまだありません"

@@ -6,20 +6,14 @@
     <RootNamespace>skininjector_v2</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
-    <PublishProfile>win-x64.pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
-	<WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-	<WindowsPackageType>None</WindowsPackageType>
-	<SelfContained>false</SelfContained>
+      
 	<EnableMsixTooling>true</EnableMsixTooling>
-	<PublishSingleFile>true</PublishSingleFile>
-	<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
 	<GenerateDocumentationFile>false</GenerateDocumentationFile>
-	<PublishTrimmed>true</PublishTrimmed>
-	<PublishSingleFile>false</PublishSingleFile>
 	<Nullable>enable</Nullable>
-	<Version>2.1.2</Version>
+	<Version>2.1.2-beta</Version>
 	<VersionSuffix></VersionSuffix>
 	<InformationalVersion Condition="'$(VersionSuffix)' != ''">$(Version)-$(VersionSuffix)</InformationalVersion>
 	<InformationalVersion Condition="'$(VersionSuffix)' == ''">$(Version)</InformationalVersion>
@@ -53,12 +47,6 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
   </ItemGroup>
-  <ItemGroup>
-    <Content Update="Assets\AppLogo.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
-
   <!--
     Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution
     Explorer "Package and Publish" context menu entry to be enabled for this project even if
@@ -70,11 +58,16 @@
 
   <!-- Publish Properties -->
   <PropertyGroup>
-    <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
-    <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">False</PublishReadyToRun>
-    <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
-    <PublishTrimmed Condition="'$(Configuration)' == 'Release'">False</PublishTrimmed>
-	<TrimMode>partial</TrimMode>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WindowsPackageType>None</WindowsPackageType>
+    <SelfContained>false</SelfContained>
+
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
     <ApplicationIcon>Assets\AppLogo.ico</ApplicationIcon>
   </PropertyGroup>
 </Project>

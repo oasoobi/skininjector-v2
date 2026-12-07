@@ -1,5 +1,5 @@
 ﻿
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -35,7 +35,6 @@ namespace skininjector_v2
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(m_window); // Window のハンドルを取得
             var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hWnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
-            appWindow.SetIcon("Assets/AppLogo.ico");
             appWindow.Title = "SkinInjector v2";
             appWindow.Resize(new Windows.Graphics.SizeInt32(1000, 700));
             var presneter = Microsoft.UI.Windowing.OverlappedPresenter.Create();
